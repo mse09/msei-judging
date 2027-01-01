@@ -44,11 +44,24 @@ function homeView(){
   $("#out").addEventListener("click",function(){localStorage.removeItem("judgeCode");CODE="";S=null;loginView()});
 }
 
+function parts(v){if(v==null)return null;var c=Math.round(Number(v)*100);return{w:Math.floor(c/100),t:Math.floor((c%100)/10),h:c%10}}
+function pickHtml(s,c){
+  var p=parts(c.score),lo=Math.ceil(s.min),hi=Math.floor(s.max),lock=s.submitted,noDec=!p||p.w>=s.max,i,h='';
+  h+='<div class="big">'+(c.score!=null?Number(c.score).toFixed(2):'—')+'</div><div class="pl">Whole number</div><div class="pr">';
+  for(i=lo;i<=hi;i++)h+='<button data-k="w" data-n="'+i+'" class="'+(p&&p.w===i?'on':'')+'" '+(lock?'disabled':'')+'>'+i+'</button>';
+  h+='</div><div class="pl">Tenths</div><div class="pr g5">';
+  for(i=0;i<10;i++)h+='<button data-k="t" data-n="'+i+'" class="'+(p&&p.t===i&&!noDec?'on':'')+'" '+(lock||noDec?'disabled':'')+'>.'+i+'</button>';
+  h+='</div><div class="pl">Hundredths</div><div class="pr g5">';
+  for(i=0;i<10;i++)h+='<button data-k="h" data-n="'+i+'" class="'+(p&&p.h===i&&!noDec?'on':'')+'" '+(lock||noDec?'disabled':'')+'>.0'+i+'</button>';
+  h+='</div>'+(lock?'':'<div class="pr"><button class="clr" data-k="x">Clear score</button></div>');
+  return h;
+}
 function ctl(s,c){
   var locked=s.submitted,v=c.score,h="";
   var whole=!s.decimals&&(s.max-s.min)<=19&&Math.floor(s.min)===s.min&&Math.floor(s.max)===s.max;
   if(whole){h='<div class="nums">';for(var i=s.min;i<=s.max;i++)h+='<button data-cid="'+c.id+'" data-v="'+i+'" class="'+(v!=null&&Number(v)===i?'on':'')+'" '+(locked?'disabled':'')+'>'+i+'</button>';h+='</div>'}
-  else h='<div style="display:flex;gap:8px;margin-top:10px"><input type="number" inputmode="decimal" data-cid="'+c.id+'" data-num step="'+(s.decimals?'0.1':'1')+'" min="'+s.min+'" max="'+s.max+'" value="'+(v!=null?v:'')+'" placeholder="'+s.min+' – '+s.max+'" '+(locked?'disabled':'')+'></div>';
+  else if(s.decimals)h='<div class="pick" data-pk="'+c.id+'">'+pickHtml(s,c)+'</div>';
+  else h='<div style="display:flex;gap:8px;margin-top:10px"><input type="number" inputmode="decimal" data-cid="'+c.id+'" data-num step="'+(s.decimals?'0.01':'1')+'" min="'+s.min+'" max="'+s.max+'" value="'+(v!=null?v:'')+'" placeholder="'+s.min+' – '+s.max+'" '+(locked?'disabled':'')+'></div>';
   return h;
 }
 function scoreView(){
@@ -62,7 +75,9 @@ function scoreView(){
   app.innerHTML=h;
   $("#bk").addEventListener("click",function(){curSeg=null;load()});
   app.querySelectorAll(".nums button").forEach(function(b){b.addEventListener("click",function(){setScore(s,b.dataset.cid,b.dataset.v,true)})});
-  app.querySelectorAll("[data-num]").forEach(function(i){i.addEventListener("change",function(){setScore(s,i.dataset.cid,i.value===""?null:i.value)})});
+  app.querySelectorAll("[data-num]").forEach(function(i){i.addEventListener("change",function(){setScore(s,i.dataset.cid,i.value===""?null:i.value)});i.addEventListener("keydown",function(e){if(e.key==="Enter"){e.preventDefault();i.blur()}})});
+  app.querySelectorAll(".pick").forEach(function(box){box.addEventListener("click",function(e){var b=e.target.closest("button");if(!b||b.disabled)return;pick(s,box.dataset.pk,b.dataset.k,Number(b.dataset.n))})});
+  app.querySelectorAll("input[type=number]").forEach(function(i){i.addEventListener("wheel",function(){i.blur()},{passive:true})});
   app.querySelectorAll("[data-note]").forEach(function(t){t.addEventListener("blur",function(){saveNote(t.dataset.note,t.value,t)})});
   if($("#sub"))$("#sub").addEventListener("click",function(){confirmSubmit(s)});
 }
@@ -80,7 +95,30 @@ async function setScore(s,cid,val,btn){
   }catch(e){k.score=prev;refreshBtns(s,k);prog(s);stat(cid,e.message+" — tap again to retry","err")}
   saving--;
 }
-function refreshBtns(s,k){var card=$("#c"+k.id);if(!card)return;card.querySelectorAll(".nums button").forEach(function(b){b.classList.toggle("on",k.score!=null&&Number(b.dataset.v)===Number(k.score))});var i=card.querySelector("[data-num]");if(i&&document.activeElement!==i)i.value=k.score!=null?k.score:""}
+var timers={};
+function pick(s,cid,kind,n){
+  var k=s.contestants.find(function(x){return x.id===cid}),cur=parts(k.score)||{w:null,t:0,h:0},val;
+  if(kind==="x")val=null;
+  else{
+    if(kind==="w"){cur.w=n;if(n>=s.max){cur.t=0;cur.h=0}}
+    else{if(cur.w==null){stat(cid,"Pick the whole number first","err");return}cur[kind]=n}
+    val=(cur.w*100+cur.t*10+cur.h)/100;
+    if(val>s.max)val=s.max;
+    if(val<s.min){k.score=val;refreshBtns(s,k);stat(cid,"Score must be between "+s.min+" and "+s.max,"err");return}
+  }
+  k.score=val;refreshBtns(s,k);prog(s);stat(cid,"Saving…");
+  if(!timers[cid]){saving++}else clearTimeout(timers[cid]);
+  timers[cid]=setTimeout(async function(){
+    var v=k.score;delete timers[cid];
+    try{
+      var r=await db.rpc("judge_save_score",{p_code:CODE,p_segment:s.id,p_contestant:cid,p_score:v});
+      if(r.error||!r.data||!r.data.ok)throw new Error((r.data&&r.data.error)||"Could not save. Check your connection.");
+      stat(cid,v===null?"Cleared":"Saved ✓","ok");
+    }catch(e){stat(cid,e.message+" — tap a score again to retry","err")}
+    saving--;
+  },450);
+}
+function refreshBtns(s,k){var card=$("#c"+k.id);if(!card)return;var pk=card.querySelector(".pick");if(pk){pk.innerHTML=pickHtml(s,k);return}card.querySelectorAll(".nums button").forEach(function(b){b.classList.toggle("on",k.score!=null&&Number(b.dataset.v)===Number(k.score))});var i=card.querySelector("[data-num]");if(i&&document.activeElement!==i)i.value=k.score!=null?k.score:""}
 async function saveNote(cid,text,el){
   var r=await db.rpc("judge_save_note",{p_code:CODE,p_contestant:cid,p_note:text});
   if(r.error||!r.data||!r.data.ok)stat(cid,"Note not saved — check connection","err");

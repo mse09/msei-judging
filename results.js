@@ -20,8 +20,8 @@ async function show(id){
   if(!res.length)h+='<div class="card" style="text-align:center"><p class="sub">Final placings will appear here.</p></div>';
   res.forEach(function(x,i){
     var win=i===0;
-    h+='<div class="card" style="text-align:center;'+(win?'border-color:#e0bb68;box-shadow:0 0 40px rgba(224,187,104,.35)':'')+'"><div class="pill" style="margin-bottom:10px">'+esc(String(x.placing||("#"+x.rank)).toUpperCase())+'</div>'+
-    (safe(x.photo_url)?'<div><img alt="'+esc(x.name)+'" src="'+safe(x.photo_url)+'" loading="lazy" style="width:'+(win?'240px':'150px')+';aspect-ratio:4/5;object-fit:cover;border-radius:12px;border:2px solid #e0bb68"></div>':'')+
+    h+='<div class="card" style="text-align:center;'+(win?'border-color:#9cc1f0;box-shadow:0 0 40px rgba(140,180,240,.45)':'')+'"><div class="pill" style="margin-bottom:10px">'+esc(String(x.placing||("#"+x.rank)).toUpperCase())+'</div>'+
+    (safe(x.photo_url)?'<div><img alt="'+esc(x.name)+'" src="'+safe(x.photo_url)+'" loading="lazy" style="width:'+(win?'240px':'150px')+';aspect-ratio:4/5;object-fit:cover;border-radius:12px;border:2px solid #9cc1f0"></div>':'')+
     '<h2 style="margin:12px 0 0;'+(win?'font-size:30px':'')+'">'+esc(x.name)+'</h2><div class="sub" style="margin-top:4px">'+esc(x.country)+'</div></div>';
   });
   app.innerHTML=h+'<p style="text-align:center"><a class="btn sm" href="results.html#all" onclick="location.hash=\'all\';location.reload()">All shows</a></p>';
